@@ -12,6 +12,11 @@ pmd {
 group = 'com.jackdaw'
 version = '3.3.0-snapshot'
 
+// Name of the produced jar file.
+tasks.withType(Jar).configureEach {
+    archiveVersion = '3.3.0-fixed'
+}
+
 // Official PaperMC docs currently use velocity-api 4.1.0-SNAPSHOT (latest).
 // Stable release: 4.0.0. Velocity 4.x requires Java 25+.
 def velocityApiVersion = '4.1.0-SNAPSHOT'
