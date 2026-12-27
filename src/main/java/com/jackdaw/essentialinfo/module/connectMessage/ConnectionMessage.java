@@ -1,14 +1,17 @@
 package com.jackdaw.essentialinfo.module.connectMessage;
 
 import com.google.inject.Inject;
+import com.jackdaw.essentialinfo.EssentialInfo;
 import com.jackdaw.essentialinfo.auxiliary.configuration.SettingManager;
 import com.jackdaw.essentialinfo.auxiliary.serializer.Deserializer;
 import com.jackdaw.essentialinfo.module.AbstractComponent;
 import com.jackdaw.essentialinfo.module.VelocityDataDir;
+import com.velocitypowered.api.command.CommandMeta;
 import com.velocitypowered.api.event.Subscribe;
-import com.velocitypowered.api.event.player.ServerConnectedEvent;
+import com.velocitypowered.api.event.player.ServerPostConnectEvent;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
+import com.velocitypowered.api.proxy.ServerConnection;
 import com.velocitypowered.api.proxy.server.RegisteredServer;
 import org.jetbrains.annotations.NotNull;
 import org.slf4j.Logger;
@@ -26,26 +29,48 @@ public class ConnectionMessage extends AbstractComponent {
     private final String serverName;
 
     @Inject
-    public ConnectionMessage(ProxyServer proxyServer, Logger logger, @VelocityDataDir Path velocityDataDir, SettingManager setting) {
+    public ConnectionMessage(EssentialInfo plugin, ProxyServer proxyServer, Logger logger, @VelocityDataDir Path velocityDataDir, SettingManager setting) {
         super(proxyServer, logger, velocityDataDir, setting);
         this.isCustomTextEnabled = setting.isCustomTextEnabled();
         this.connectionMessageText = setting.getConnectionMessageText();
         this.serverName = setting.getServerName();
+        commandSet(plugin);
+    }
+
+    // command manager, register the command "epi" to re-show the connection message.
+    private void commandSet(EssentialInfo plugin) {
+        CommandMeta commandMeta = proxyServer.getCommandManager()
+                .metaBuilder("epi")
+                .plugin(plugin)
+                .build();
+        proxyServer.getCommandManager().register(commandMeta, new EpiCommand(this));
     }
 
     @Subscribe
-    public void onConnect(ServerConnectedEvent event) {
+    public void onConnect(ServerPostConnectEvent event) {
         // Only greet on the first backend connection, not every server switch.
-        if (event.getPreviousServer().isPresent()) {
+        if (event.getPreviousServer() != null) {
             return;
         }
-        connectMessage(event);
+        showConnectionMessage(event.getPlayer());
     }
 
-    private void connectMessage(@NotNull ServerConnectedEvent event) {
-        // send the connection message to the player who just connects to the register server.
-        Player player = event.getPlayer();
-        RegisteredServer currentServer = event.getServer();
+    /**
+     * Build and send the connection message to the player based on the server they
+     * are currently connected to.
+     *
+     * @param player the player to send the message to
+     * @return true if the message was sent, false if no message could be built
+     */
+    public boolean showConnectionMessage(@NotNull Player player) {
+        // ServerPostConnectEvent fires after the JoinGame packet has been written to the client,
+        // so the message reaches the client after it entered the play state.
+        RegisteredServer currentServer = player.getCurrentServer()
+                .map(ServerConnection::getServer)
+                .orElse(null);
+        if (currentServer == null) {
+            return false;
+        }
         String sendMessage;
         List<String> serverList = proxyServer
                 .getAllServers()
@@ -53,7 +78,7 @@ public class ConnectionMessage extends AbstractComponent {
                 .map(s -> s.getServerInfo().getName())
                 .collect(Collectors.toList());
         if (isCustomTextEnabled) {
-            if (connectionMessageText.isEmpty()) return;
+            if (connectionMessageText.isEmpty()) return false;
             sendMessage = connectionMessageText
                     .replace("%serverName%", serverName)
                     .replace("%player%", player.getUsername())
@@ -70,6 +95,7 @@ public class ConnectionMessage extends AbstractComponent {
             );
         }
         player.sendMessage(Deserializer.miniMessage(sendMessage));
+        return true;
     }
 
     private @NotNull String serverListMap(@NotNull List<String> serverList, String currentServer) {

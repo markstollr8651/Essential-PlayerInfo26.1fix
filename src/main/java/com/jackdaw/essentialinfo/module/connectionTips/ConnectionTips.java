@@ -7,9 +7,10 @@ import com.jackdaw.essentialinfo.module.AbstractComponent;
 import com.jackdaw.essentialinfo.module.VelocityDataDir;
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.connection.DisconnectEvent;
-import com.velocitypowered.api.event.player.ServerConnectedEvent;
+import com.velocitypowered.api.event.player.ServerPostConnectEvent;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
+import com.velocitypowered.api.proxy.ServerConnection;
 import com.velocitypowered.api.proxy.server.RegisteredServer;
 import org.jetbrains.annotations.NotNull;
 import org.slf4j.Logger;
@@ -34,7 +35,7 @@ public class ConnectionTips extends AbstractComponent {
 
     // listener of player login
     @Subscribe
-    public void connect(ServerConnectedEvent event) {
+    public void connect(ServerPostConnectEvent event) {
         connectNote(event);
     }
 
@@ -45,16 +46,24 @@ public class ConnectionTips extends AbstractComponent {
     }
 
     // note of connect server
-    private void connectNote(ServerConnectedEvent event) {
+    private void connectNote(ServerPostConnectEvent event) {
         Player player = event.getPlayer();
         String playerName = player.getUsername();
-        String server = event.getServer().getServerInfo().getName();
+        // ServerPostConnectEvent fires after the JoinGame packet has been written to the client,
+        // so any message sent here reaches the client after it entered the play state.
+        RegisteredServer server = player.getCurrentServer()
+                .map(ServerConnection::getServer)
+                .orElse(null);
+        if (server == null) {
+            return;
+        }
+        String serverName = server.getServerInfo().getName();
         String sendMessage;
-        if (event.getPreviousServer().isPresent()) {
-            String previousServer = event.getPreviousServer().get().getServerInfo().getName();
+        if (event.getPreviousServer() != null) {
+            String previousServer = event.getPreviousServer().getServerInfo().getName();
             if (isCustomTextEnabled) {
                 if (serverChangeText.isEmpty()) return;
-                sendMessage = this.serverChangeText.replace("%player%", playerName).replace("%previousServer%", previousServer).replace("%server%", server);
+                sendMessage = this.serverChangeText.replace("%player%", playerName).replace("%previousServer%", previousServer).replace("%server%", serverName);
             } else {
                 sendMessage = String.join(""
                         , "<gray>"
@@ -64,9 +73,9 @@ public class ConnectionTips extends AbstractComponent {
                         , "'><hover:show_text:'点击切换服务器。'>["
                         , previousServer
                         , "]</hover></click></u> -> <u><click:run_command:'/server "
-                        , server
+                        , serverName
                         , "'><hover:show_text:'点击切换服务器。'>["
-                        , server
+                        , serverName
                         , "]</hover></click></u></gray>"
                 );
             }
@@ -76,15 +85,15 @@ public class ConnectionTips extends AbstractComponent {
         } else {
             if (isCustomTextEnabled) {
                 if (connectionText.isEmpty()) return;
-                sendMessage = this.connectionText.replace("%player%", playerName).replace("%server%", server);
+                sendMessage = this.connectionText.replace("%player%", playerName).replace("%server%", serverName);
             } else {
                 sendMessage = String.join(""
                         , "<gray>"
                         , playerName
                         , ": 已连接到 <u><hover:show_text:'点击切换服务器。'><click:run_command:'/server "
-                        , server
+                        , serverName
                         , "'>["
-                        , server
+                        , serverName
                         , "]</click></hover></u>。</gray>"
                 );
             }
